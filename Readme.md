@@ -62,4 +62,6 @@ ST3FBVBSDX0R0GQD2KVS054RZ8GNTMMCWVXXE6ZEP.CarbonCreditRegistry
 
 ---
 
+<img width="1911" height="862" alt="image" src="https://github.com/user-attachments/assets/25987cc9-ce03-4436-8059-967bfbb509eb" />
+
 *This project contributes to global sustainability efforts by leveraging blockchain technology to create transparent and efficient carbon offset markets. Every transaction helps fund real environmental impact projects worldwide.*
