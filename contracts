@@ -1,0 +1,131 @@
+;; Carbon Credit Registry Contract
+;; A verified carbon credit trading system for environmental sustainability
+
+;; Define the carbon credit token
+(define-fungible-token carbon-credit)
+
+;; Constants
+(define-constant contract-owner tx-sender)
+(define-constant err-owner-only (err u100))
+(define-constant err-not-authorized (err u101))
+(define-constant err-insufficient-credits (err u102))
+(define-constant err-invalid-amount (err u103))
+(define-constant err-project-not-found (err u104))
+(define-constant err-already-verified (err u105))
+
+;; Data Variables
+(define-data-var total-credits-issued uint u0)
+(define-data-var next-project-id uint u1)
+
+;; Data Maps
+(define-map carbon-projects uint {
+  project-name: (string-ascii 64),
+  issuer: principal,
+  total-credits: uint,
+  credits-available: uint,
+  verification-status: bool,
+  created-at: uint
+})
+
+(define-map verified-issuers principal bool)
+
+;; Function 1: Issue Carbon Credits
+;; Allows verified issuers to create carbon credit projects and mint credits
+(define-public (issue-carbon-credits 
+  (project-name (string-ascii 64))
+  (credit-amount uint)
+  (recipient principal))
+  (begin
+    ;; Verify issuer is authorized
+    (asserts! (default-to false (map-get? verified-issuers tx-sender)) err-not-authorized)
+    (asserts! (> credit-amount u0) err-invalid-amount)
+    
+    ;; Get current project ID and increment for next use
+    (let ((project-id (var-get next-project-id)))
+      
+      ;; Create new carbon project record
+      (map-set carbon-projects project-id {
+        project-name: project-name,
+        issuer: tx-sender,
+        total-credits: credit-amount,
+        credits-available: credit-amount,
+        verification-status: true,
+        created-at: stacks-block-height
+      })
+      
+      ;; Mint carbon credits to recipient
+      (try! (ft-mint? carbon-credit credit-amount recipient))
+      
+      ;; Update tracking variables
+      (var-set total-credits-issued (+ (var-get total-credits-issued) credit-amount))
+      (var-set next-project-id (+ project-id u1))
+      
+      ;; Return success with project ID
+      (ok project-id))))
+
+;; Function 2: Trade Carbon Credits
+;; Enables peer-to-peer trading of carbon credits between accounts
+(define-public (trade-carbon-credits 
+  (amount uint) 
+  (buyer principal) 
+  (seller principal)
+  (project-id uint))
+  (begin
+    ;; Validate transaction parameters
+    (asserts! (> amount u0) err-invalid-amount)
+    (asserts! (or (is-eq tx-sender seller) (is-eq contract-caller seller)) err-not-authorized)
+    
+    ;; Check if project exists and get project data
+    (let ((project-data (unwrap! (map-get? carbon-projects project-id) err-project-not-found)))
+      
+      ;; Verify seller has sufficient carbon credits
+      (asserts! (>= (ft-get-balance carbon-credit seller) amount) err-insufficient-credits)
+      
+      ;; Execute the transfer
+      (try! (ft-transfer? carbon-credit amount seller buyer))
+      
+      ;; Update project's available credits
+      (map-set carbon-projects project-id 
+        (merge project-data {
+          credits-available: (- (get credits-available project-data) amount)
+        }))
+      
+      ;; Return success
+      (ok {
+        traded-amount: amount,
+        from: seller,
+        to: buyer,
+        project-id: project-id
+      }))))
+
+;; Read-only functions for querying data
+
+;; Get carbon credit balance for an account
+(define-read-only (get-credit-balance (account principal))
+  (ok (ft-get-balance carbon-credit account)))
+
+;; Get project information
+(define-read-only (get-project-info (project-id uint))
+  (ok (map-get? carbon-projects project-id)))
+
+;; Get total credits issued globally
+(define-read-only (get-total-credits-issued)
+  (ok (var-get total-credits-issued)))
+
+;; Check if an issuer is verified
+(define-read-only (is-verified-issuer (issuer principal))
+  (ok (default-to false (map-get? verified-issuers issuer))))
+
+;; Admin function to verify new issuers (only contract owner)
+(define-public (verify-issuer (issuer principal))
+  (begin
+    (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+    (map-set verified-issuers issuer true)
+    (ok true)))
+
+;; Initialize contract by making the owner a verified issuer
+(define-public (initialize)
+  (begin
+    (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+    (map-set verified-issuers contract-owner true)
+    (ok true)))
